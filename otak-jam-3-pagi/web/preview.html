@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Otak Jam 3 Pagi — Stick-Figure Preview Studio</title>
+<style>
+@font-face{font-family:Poppins;font-weight:700;src:url(fonts/Poppins-Bold.ttf)}
+@font-face{font-family:Lora;font-weight:400 700;src:url(fonts/Lora-Variable.ttf)}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:#0b0d14;color:#f5f7fb;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display",Inter,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:20px}
+.stage{position:relative;height:min(78vh,820px);aspect-ratio:9/16;border-radius:26px;overflow:hidden;box-shadow:0 24px 80px rgba(0,0,0,.65),0 0 0 1px rgba(255,255,255,.12);background:#000}
+canvas{width:100%;height:100%;display:block}
+.controls{width:min(92vw,460px);padding:14px 18px;border-radius:20px;background:rgba(255,255,255,.07);backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px);border:1px solid rgba(255,255,255,.12);display:flex;flex-direction:column;gap:12px}
+.row{display:flex;align-items:center;gap:10px;justify-content:space-between}
+button{appearance:none;border:0;border-radius:12px;padding:10px 16px;font-size:14px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:8px;transition:transform .12s,opacity .15s}
+button:active{transform:scale(.97)}
+.primary{background:#fff;color:#0b0d14}
+.secondary{background:rgba(255,255,255,.12);color:#fff}
+input[type=range]{width:100%;accent-color:#fff}
+.meta{font-size:12px;color:rgba(255,255,255,.68);display:flex;justify-content:space-between}
+</style>
+</head>
+<body>
+<div class="stage"><canvas id="c"></canvas></div>
+<div class="controls">
+  <input id="seek" type="range" min="0" max="64.8" step="0.033" value="0">
+  <div class="meta"><span id="time">00:00.0 / 01:04.8</span><span id="shot">Shot 1 / 12</span></div>
+  <div class="row">
+    <button id="playBtn" class="primary">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><polygon points="6,4 20,12 6,20"/></svg>
+      <span>Putar + Voiceover</span>
+    </button>
+    <button id="recBtn" class="secondary">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4" fill="#ff595e" stroke="none"/></svg>
+      <span>Rekam WebM</span>
+    </button>
+  </div>
+</div>
+<audio id="vo" src="../audio/vo_bang_pateng.mp3" preload="auto"></audio>
+<script src="lib.js"></script><script src="chars.js"></script><script src="env.js"></script><script src="env_brain.js"></script><script src="words.js"></script><script src="warp.js"></script><script src="shots.js"></script><script src="main.js"></script>
+<script>
+const vo = document.getElementById('vo');
+const seek = document.getElementById('seek');
+const timeEl = document.getElementById('time');
+const shotEl = document.getElementById('shot');
+const playBtn = document.getElementById('playBtn');
+const recBtn = document.getElementById('recBtn');
+let playing = false, raf = 0, curT = 0;
+
+function fmt(s){const m=Math.floor(s/60);const r=(s%60).toFixed(1).padStart(4,'0');return `${String(m).padStart(2,'0')}:${r}`;}
+function drawAt(t){
+  curT = clamp(t, 0, DUR);
+  renderFrame(Math.min(TOTAL_FRAMES - 1, Math.round(curT * FPS)));
+  seek.value = curT;
+  timeEl.textContent = `${fmt(curT)} / ${fmt(DUR)}`;
+  const idx = Math.max(0, SHOTS.findIndex(s => curT >= s.start && curT < s.end));
+  shotEl.textContent = `Shot ${idx + 1} / ${SHOTS.length}`;
+}
+function loop(){
+  if (!playing) return;
+  drawAt(vo.currentTime);
+  if (vo.ended || vo.currentTime >= DUR) { playing = false; playBtn.querySelector('span').textContent = 'Putar + Voiceover'; return; }
+  raf = requestAnimationFrame(loop);
+}
+playBtn.onclick = () => {
+  if (playing) { playing = false; vo.pause(); cancelAnimationFrame(raf); playBtn.querySelector('span').textContent = 'Putar + Voiceover'; }
+  else { playing = true; if (curT >= DUR - .2) vo.currentTime = 0; else vo.currentTime = curT; vo.play(); playBtn.querySelector('span').textContent = 'Jeda'; loop(); }
+};
+seek.oninput = () => { vo.currentTime = Number(seek.value); drawAt(Number(seek.value)); };
+
+recBtn.onclick = async () => {
+  recBtn.disabled = true; recBtn.querySelector('span').textContent = 'Merekam...';
+  const ctxA = new AudioContext();
+  const src = ctxA.createMediaElementSource(vo);
+  const dest = ctxA.createMediaStreamDestination();
+  src.connect(dest); src.connect(ctxA.destination);
+  const stream = new MediaStream([...document.getElementById('c').captureStream(30).getVideoTracks(), ...dest.stream.getAudioTracks()]);
+  const mr = new MediaRecorder(stream, { mimeType: 'video/webm;codecs=vp9,opus' });
+  const chunks = [];
+  mr.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+  mr.onstop = () => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(chunks, { type: 'video/webm' }));
+    a.download = 'otak-jam-3-pagi.webm'; a.click();
+    recBtn.disabled = false; recBtn.querySelector('span').textContent = 'Rekam WebM';
+  };
+  vo.currentTime = 0; playing = true; mr.start(); vo.play(); loop();
+  vo.onended = () => { mr.stop(); playing = false; };
+};
+
+document.fonts.ready.then(() => drawAt(0.5));
+</script>
+</body>
+</html>
