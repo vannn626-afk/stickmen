@@ -1,0 +1,37 @@
+name: Render Stick-Figure MP4 (Otak Jam 3 Pagi)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node & Python
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Dependencies (Playwright, FFmpeg, Audio)
+        run: |
+          sudo apt-get update && sudo apt-get install -y ffmpeg libsndfile1
+          pip install numpy scipy soundfile
+          npm install playwright
+          npx playwright install chromium
+
+      - name: Render Final MP4
+        env:
+          WORKERS: 4
+        run: bash render_now.sh
+
+      - name: Upload Finished MP4
+        uses: actions/upload-artifact@v4
+        with:
+          name: otak-jam-3-pagi-mp4
+          path: otak-jam-3-pagi.mp4
